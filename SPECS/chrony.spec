@@ -1,6 +1,8 @@
+%global _hardened_build 1
+
 Name:           chrony
-Version:        1.29
-Release:        2%{?dist}
+Version:        1.29.1
+Release:        1%{?dist}
 Summary:        An NTP client/server
 
 Group:          System Environment/Daemons
@@ -16,6 +18,8 @@ Source7:        chrony.nm-dispatcher
 Source8:        chrony.dhclient
 Source9:        chrony-wait.service
 %{?gitpatch:Patch0: chrony-%{version}%{?prerelease}-%{gitpatch}.patch.gz}
+Patch1:         chrony-preferselect.patch
+Patch2:         chrony-driftwrite.patch
 
 BuildRequires:  libcap-devel libedit-devel nss-devel pps-tools-devel
 BuildRequires:  bison texinfo systemd-units
@@ -40,6 +44,8 @@ clocks, system real-time clock or manual input as time references.
 %prep
 %setup -q -n %{name}-%{version}%{?prerelease}
 %{?gitpatch:%patch0 -p1}
+%patch1 -p1 -b .preferselect
+%patch2 -p1 -b .driftwrite
 
 %{?gitpatch: echo %{version}-%{gitpatch} > version.txt}
 
@@ -47,15 +53,6 @@ sed -e 's|VENDORZONE\.|%{vendorzone}|' < %{SOURCE1} > chrony.conf
 touch -r %{SOURCE1} chrony.conf
 
 %build
-CFLAGS="$RPM_OPT_FLAGS"
-%ifarch %{sparc}
-CFLAGS="$CFLAGS -fPIE"
-%else
-CFLAGS="$CFLAGS -fpie"
-%endif
-export CFLAGS
-export LDFLAGS="-pie -Wl,-z,relro,-z,now"
-
 %configure \
         --docdir=%{_docdir} \
         --with-sendmail=%{_sbindir}/sendmail
@@ -131,6 +128,18 @@ fi
 %dir %attr(-,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
+* Tue Feb 04 2014 Miroslav Lichvar <mlichvar@redhat.com> 1.29.1-1
+- update to 1.29.1 (#1053022, CVE-2014-0021)
+- fix selecting of sources with prefer option (#1061048)
+- fix potential bug in writing of drift files (#1061106)
+- replace hardening build flags with _hardened_build (#1061036)
+
+* Fri Jan 24 2014 Daniel Mach <dmach@redhat.com> - 1.29-4
+- Mass rebuild 2014-01-24
+
+* Fri Dec 27 2013 Daniel Mach <dmach@redhat.com> - 1.29-3
+- Mass rebuild 2013-12-27
+
 * Thu Oct 03 2013 Miroslav Lichvar <mlichvar@redhat.com> 1.29-2
 - add ordering dependency to not start chronyd before ntpd stopped (#1011968)
 
