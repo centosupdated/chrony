@@ -38,7 +38,7 @@ clocks, system real-time clock or manual input as time references.
 
 %if 0%{!?vendorzone:1}
 %{?fedora: %global vendorzone fedora.}
-%{?rhel: %global vendorzone rhel.}
+%{?rhel: %global vendorzone centos.}
 %endif
 
 %prep
@@ -128,6 +128,9 @@ fi
 %dir %attr(-,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
+* Wed Jun 18 2014 Jim Perrin <jperrin@centos.org> - 1.29.1-1.el7.centos
+- rebrand vendorzone 
+
 * Tue Feb 04 2014 Miroslav Lichvar <mlichvar@redhat.com> 1.29.1-1
 - update to 1.29.1 (#1053022, CVE-2014-0021)
 - fix selecting of sources with prefer option (#1061048)
