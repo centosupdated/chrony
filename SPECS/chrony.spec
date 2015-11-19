@@ -1,7 +1,9 @@
 %global _hardened_build 1
+%global clknetsim_ver c0e2b4
+%bcond_without debug
 
 Name:           chrony
-Version:        1.29.1
+Version:        2.1.1
 Release:        1%{?dist}
 Summary:        An NTP client/server
 
@@ -14,12 +16,13 @@ Source2:        chrony.keys
 Source3:        chronyd.service
 Source4:        chrony.helper
 Source5:        chrony.logrotate
-Source7:        chrony.nm-dispatcher
 Source8:        chrony.dhclient
 Source9:        chrony-wait.service
+# simulator for test suite
+Source10:       https://github.com/mlichvar/clknetsim/archive/%{clknetsim_ver}/clknetsim-%{clknetsim_ver}.tar.gz
+Source11:       chrony-dnssrv@.service
+Source12:       chrony-dnssrv@.timer
 %{?gitpatch:Patch0: chrony-%{version}%{?prerelease}-%{gitpatch}.patch.gz}
-Patch1:         chrony-preferselect.patch
-Patch2:         chrony-driftwrite.patch
 
 BuildRequires:  libcap-devel libedit-devel nss-devel pps-tools-devel
 BuildRequires:  bison texinfo systemd-units
@@ -38,25 +41,30 @@ clocks, system real-time clock or manual input as time references.
 
 %if 0%{!?vendorzone:1}
 %{?fedora: %global vendorzone fedora.}
-%{?rhel: %global vendorzone centos.}
+%{?rhel: %global vendorzone rhel.}
 %endif
 
 %prep
-%setup -q -n %{name}-%{version}%{?prerelease}
+%setup -q -n %{name}-%{version}%{?prerelease} -a 10
 %{?gitpatch:%patch0 -p1}
-%patch1 -p1 -b .preferselect
-%patch2 -p1 -b .driftwrite
 
 %{?gitpatch: echo %{version}-%{gitpatch} > version.txt}
 
 sed -e 's|VENDORZONE\.|%{vendorzone}|' < %{SOURCE1} > chrony.conf
 touch -r %{SOURCE1} chrony.conf
 
+# regenerate the file from getdate.y
+rm -f getdate.c
+
+mv clknetsim-%{clknetsim_ver}* test/simulation/clknetsim
+
 %build
 %configure \
+%{?with_debug: --enable-debug} \
         --docdir=%{_docdir} \
+        --with-user=chrony \
         --with-sendmail=%{_sbindir}/sendmail
-make %{?_smp_mflags} getdate all docs
+make %{?_smp_mflags} all docs
 
 %install
 make install install-docs DESTDIR=$RPM_BUILD_ROOT
@@ -75,16 +83,26 @@ install -m 640 -p %{SOURCE2} $RPM_BUILD_ROOT%{_sysconfdir}/chrony.keys
 install -m 644 -p %{SOURCE3} $RPM_BUILD_ROOT%{_unitdir}/chronyd.service
 install -m 755 -p %{SOURCE4} $RPM_BUILD_ROOT%{_libexecdir}/chrony-helper
 install -m 644 -p %{SOURCE5} $RPM_BUILD_ROOT%{_sysconfdir}/logrotate.d/chrony
-install -m 755 -p %{SOURCE7} \
+install -m 755 -p examples/chrony.nm-dispatcher \
         $RPM_BUILD_ROOT%{_sysconfdir}/NetworkManager/dispatcher.d/20-chrony
 install -m 755 -p %{SOURCE8} \
         $RPM_BUILD_ROOT%{_sysconfdir}/dhcp/dhclient.d/chrony.sh
 install -m 644 -p %{SOURCE9} $RPM_BUILD_ROOT%{_unitdir}/chrony-wait.service
+install -m 644 -p %{SOURCE11} $RPM_BUILD_ROOT%{_unitdir}/chrony-dnssrv@.service
+install -m 644 -p %{SOURCE12} $RPM_BUILD_ROOT%{_unitdir}/chrony-dnssrv@.timer
 
 touch $RPM_BUILD_ROOT%{_localstatedir}/lib/chrony/{drift,rtc}
 
 echo 'chronyd.service' > \
         $RPM_BUILD_ROOT%{_prefix}/lib/systemd/ntp-units.d/50-chronyd.list
+
+gzip -9 -f -n chrony.txt
+
+%check
+# set random seed to get deterministic results
+export CLKNETSIM_RANDOM_SEED=24501
+make %{?_smp_mflags} -C test/simulation/clknetsim
+make check
 
 %pre
 getent group chrony > /dev/null || /usr/sbin/groupadd -r chrony
@@ -109,7 +127,7 @@ fi
 %systemd_postun_with_restart chronyd.service
 
 %files
-%doc COPYING NEWS README chrony.txt faq.txt examples/*
+%doc COPYING FAQ NEWS README chrony.txt.gz
 %config(noreplace) %{_sysconfdir}/chrony.conf
 %config(noreplace) %verify(not md5 size mtime) %attr(640,root,chrony) %{_sysconfdir}/chrony.keys
 %config(noreplace) %{_sysconfdir}/logrotate.d/chrony
@@ -121,6 +139,7 @@ fi
 %{_infodir}/chrony.info*
 %{_prefix}/lib/systemd/ntp-units.d/*.list
 %{_unitdir}/chrony*.service
+%{_unitdir}/chrony*.timer
 %{_mandir}/man[158]/%{name}*.[158]*
 %dir %attr(-,chrony,chrony) %{_localstatedir}/lib/chrony
 %ghost %attr(-,chrony,chrony) %{_localstatedir}/lib/chrony/drift
@@ -128,8 +147,16 @@ fi
 %dir %attr(-,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
-* Wed Jun 18 2014 Jim Perrin <jperrin@centos.org> - 1.29.1-1.el7.centos
-- rebrand vendorzone 
+* Tue Jun 23 2015 Miroslav Lichvar <mlichvar@redhat.com> 2.1.1-1
+- update to 2.1.1 (#1117882)
+- add -n option to gzip command to not save timestamp
+
+* Mon Jun 22 2015 Miroslav Lichvar <mlichvar@redhat.com> 2.1-1
+- update to 2.1 (#1117882 #1169353 #1206504 #1209568 CVE-2015-1821
+  CVE-2015-1822 CVE-2015-1853)
+- extend chrony-helper to allow using servers from DNS SRV records (#1211600)
+- add servers from DHCP with iburst option by default (#1219492)
+- execute test suite
 
 * Tue Feb 04 2014 Miroslav Lichvar <mlichvar@redhat.com> 1.29.1-1
 - update to 1.29.1 (#1053022, CVE-2014-0021)

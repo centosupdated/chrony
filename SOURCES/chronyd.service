@@ -5,9 +5,10 @@ Conflicts=ntpd.service
 
 [Service]
 Type=forking
+PIDFile=/var/run/chronyd.pid
 EnvironmentFile=-/etc/sysconfig/chronyd
-ExecStart=/usr/sbin/chronyd -u chrony $OPTIONS
-ExecStartPost=/usr/libexec/chrony-helper add-dhclient-servers
+ExecStart=/usr/sbin/chronyd $OPTIONS
+ExecStartPost=/usr/libexec/chrony-helper update-daemon
 
 [Install]
 WantedBy=multi-user.target
