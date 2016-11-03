@@ -4,7 +4,7 @@
 
 Name:           chrony
 Version:        2.1.1
-Release:        1%{?dist}
+Release:        3%{?dist}
 Summary:        An NTP client/server
 
 Group:          System Environment/Daemons
@@ -41,7 +41,7 @@ clocks, system real-time clock or manual input as time references.
 
 %if 0%{!?vendorzone:1}
 %{?fedora: %global vendorzone fedora.}
-%{?rhel: %global vendorzone centos.}
+%{?rhel: %global vendorzone rhel.}
 %endif
 
 %prep
@@ -147,8 +147,11 @@ fi
 %dir %attr(-,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
-* Thu Nov 19 2015 CentOS Sources <bugs@centos.org> - 2.1.1-1.el7.centos
-- rebrand vendorzone
+* Tue Jun 28 2016 Miroslav Lichvar <mlichvar@redhat.com> 2.1.1-3
+- fix chrony-helper to exit with correct status (#1350531)
+
+* Wed May 25 2016 Miroslav Lichvar <mlichvar@redhat.com> 2.1.1-2
+- extend chrony-helper to allow management of static sources (#1331655)
 
 * Tue Jun 23 2015 Miroslav Lichvar <mlichvar@redhat.com> 2.1.1-1
 - update to 2.1.1 (#1117882)
