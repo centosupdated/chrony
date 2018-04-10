@@ -179,6 +179,9 @@ getent passwd chrony > /dev/null || /usr/sbin/useradd -r -g chrony \
 %dir %attr(-,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
+* Tue Apr 10 2018 CentOS Sources <bugs@centos.org> - 3.2-2.el7.centos
+- rebrand vendorzone
+
 * Tue Dec 05 2017 Miroslav Lichvar <mlichvar@redhat.com> 3.2-2
 - fix chronyc getting stuck in infinite loop after clock step (#1520884)
 
