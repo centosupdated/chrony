@@ -189,9 +189,6 @@ fi
 %dir %attr(-,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
-* Tue Oct 29 2019 CentOS Sources <bugs@centos.org> - 3.4-1.el7.centos
-- rebrand vendorzone
-
 * Thu Jan 10 2019 Miroslav Lichvar <mlichvar@redhat.com> 3.4-1
 - update to 3.4 (#1636117, #1565544, #1565548, #1596239, #1600882)
 - drop support for HW timestamping on kernels < 3.10.0-613
