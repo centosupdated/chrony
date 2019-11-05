@@ -2,24 +2,31 @@
 #
 # Convert ntp configuration to chrony
 #
-# Copyright (C) 2018  Miroslav Lichvar <mlichvar@redhat.com>
+# Copyright (C) 2018-2019  Miroslav Lichvar <mlichvar@redhat.com>
 #
-# This program is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2 of the License, or
-# (at your option) any later version.
+# Permission is hereby granted, free of charge, to any person obtaining
+# a copy of this software and associated documentation files (the
+# "Software"), to deal in the Software without restriction, including
+# without limitation the rights to use, copy, modify, merge, publish,
+# distribute, sublicense, and/or sell copies of the Software, and to
+# permit persons to whom the Software is furnished to do so, subject to
+# the following conditions:
 #
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
+# The above copyright notice and this permission notice shall be included
+# in all copies or substantial portions of the Software.
 #
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+# EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+# IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+# CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+# TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+# SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 import argparse
 import ipaddress
+import logging
 import os
 import os.path
 import re
@@ -33,12 +40,13 @@ if sys.version_info[0] < 3:
     sys.setdefaultencoding("utf-8")
 
 class NtpConfiguration(object):
-    def __init__(self, root_dir, ntp_conf, step_tickers, verbose):
+    def __init__(self, root_dir, ntp_conf, step_tickers):
         self.root_dir = root_dir if root_dir != "/" else ""
         self.ntp_conf_path = ntp_conf
         self.step_tickers_path = step_tickers
-        self.verbose = verbose
 
+        # Read and write files using an 8-bit transparent encoding
+        self.file_encoding = "latin-1"
         self.enabled_services = set()
         self.step_tickers = []
         self.time_sources = []
@@ -54,7 +62,7 @@ class NtpConfiguration(object):
         self.driftfile = ""
         self.statistics = []
         self.leapfile = ""
-        self.tos_options = []
+        self.tos_options = {}
         self.ignored_directives = set()
         self.ignored_lines = []
 
@@ -67,21 +75,19 @@ class NtpConfiguration(object):
             if os.path.islink("{}/etc/systemd/system/multi-user.target.wants/{}.service"
                     .format(self.root_dir, service)):
                 self.enabled_services.add(service)
-        if self.verbose > 0:
-            print("Enabled services found in /etc/systemd/system: " +
-                    " ".join(self.enabled_services))
+        logging.info("Enabled services found in /etc/systemd/system: %s",
+                     " ".join(self.enabled_services))
 
     def parse_step_tickers(self):
         if not self.step_tickers_path:
             return
 
-        path = self.root_dir + self.step_tickers_path
+        path = os.path.join(self.root_dir, self.step_tickers_path)
         if not os.path.isfile(path):
-            if self.verbose > 0:
-                print("Missing " + path)
+            logging.info("Missing %s", path)
             return
 
-        with open(path, encoding="latin-1") as f:
+        with open(path, encoding=self.file_encoding) as f:
             for line in f:
                 line = line[:line.find('#')]
 
@@ -94,11 +100,10 @@ class NtpConfiguration(object):
 
     def parse_ntp_conf(self, path=None):
         if path is None:
-            path = self.root_dir + self.ntp_conf_path
+            path = os.path.join(self.root_dir, self.ntp_conf_path)
 
-        with open(path, encoding="latin-1") as f:
-            if self.verbose > 0:
-                print("Reading " + path)
+        with open(path, encoding=self.file_encoding) as f:
+            logging.info("Reading %s", path)
 
             for line in f:
                 line = line[:line.find('#')]
@@ -146,11 +151,11 @@ class NtpConfiguration(object):
 
         return True
 
-    def parse_source(self, type, words):
+    def parse_source(self, source_type, words):
         ipv4_only = False
         ipv6_only = False
         source = {
-                "type": type,
+                "type": source_type,
                 "options": []
         }
 
@@ -198,8 +203,12 @@ class NtpConfiguration(object):
         options = {}
 
         while words:
-            if len(words) >= 2:
-                options[words[0]] = words[1]
+            if len(words) >= 2 and words[0] in ["stratum"]:
+                if not words[1].isdigit():
+                    return False
+                options[words[0]] = int(words[1])
+                words = words[2:]
+            elif len(words) >= 2:
                 words = words[2:]
             else:
                 return False
@@ -262,20 +271,28 @@ class NtpConfiguration(object):
         return True
 
     def parse_tos(self, words):
-        options = []
+        options = {}
         while words:
-            if len(words) >= 2 and words[0] in ["minsane", "maxdist", "orphan"]:
-                options.append((words[0], words[1]))
+            if len(words) >= 2 and words[0] in ["minsane", "orphan"]:
+                if not words[1].isdigit():
+                    return False
+                options[words[0]] = int(words[1])
+                words = words[2:]
+            elif len(words) >= 2 and words[0] in ["maxdist"]:
+                # Check if it is a float value
+                if not words[1].replace('.', '', 1).isdigit():
+                    return False
+                options[words[0]] = float(words[1])
                 words = words[2:]
             else:
                 return False
 
-        self.tos_options.extend(options)
+        self.tos_options.update(options)
 
         return True
 
     def parse_includefile(self, words):
-        path = self.root_dir + words[0]
+        path = os.path.join(self.root_dir, words[0])
         if not os.path.isfile(path):
             return False
 
@@ -284,15 +301,13 @@ class NtpConfiguration(object):
 
     def parse_keys(self, words):
         keyfile = words[0]
-        path = self.root_dir + keyfile
+        path = os.path.join(self.root_dir, keyfile)
         if not os.path.isfile(path):
-            if self.verbose > 0:
-                print("Missing file " + path)
+            logging.info("Missing %s", path)
             return False
 
-        with open(path, encoding="latin-1") as f:
-            if self.verbose > 0:
-                print("Reading " + path)
+        with open(path, encoding=self.file_encoding) as f:
+            logging.info("Reading %s", path)
             keys = []
             for line in f:
                 words = line.split()
@@ -322,19 +337,56 @@ class NtpConfiguration(object):
     def write_chrony_configuration(self, chrony_conf_path, chrony_keys_path,
                                    dry_run=False, backup=False):
         chrony_conf = self.get_chrony_conf(chrony_keys_path)
-        if self.verbose > 1:
-            print("Generated {}:\n{}".format(chrony_conf_path, chrony_conf))
+        logging.debug("Generated %s:\n%s", chrony_conf_path, chrony_conf)
 
         if not dry_run:
             self.write_file(chrony_conf_path, 0o644, chrony_conf, backup)
 
         chrony_keys = self.get_chrony_keys()
         if chrony_keys:
-            if self.verbose > 1:
-                print("Generated {}:\n{}".format(chrony_keys_path, chrony_keys))
+            logging.debug("Generated %s:\n%s", chrony_keys_path, chrony_keys)
 
         if not dry_run:
             self.write_file(chrony_keys_path, 0o640, chrony_keys, backup)
+
+    def get_processed_time_sources(self):
+        # Convert {0,1,2,3}.*pool.ntp.org servers to 2.*pool.ntp.org pools
+
+        # Make shallow copies of all sources (only type will be modified)
+        time_sources = [s.copy() for s in self.time_sources]
+
+        pools = {}
+        for source in time_sources:
+            if source["type"] != "server":
+                continue
+            m = re.match("^([0123])(\\.\\w+)?\\.pool\\.ntp\\.org$", source["address"])
+            if m is None:
+                continue
+            number = m.group(1)
+            zone = m.group(2)
+            if zone not in pools:
+                pools[zone] = []
+            pools[zone].append((int(number), source))
+
+        remove_servers = set()
+        for zone, pool in pools.items():
+            # sort and skip all pools not in [0, 3] range
+            pool.sort()
+            if [number for number, source in pool] != [0, 1, 2, 3]:
+                # only exact group of 4 servers can be converted, nothing to do here
+                continue
+            # verify that parameters are the same for all servers in the pool
+            if not all([p[1]["options"] == pool[0][1]["options"] for p in pool]):
+                break
+            remove_servers.update([pool[i][1]["address"] for i in [0, 1, 3]])
+            pool[2][1]["type"] = "pool"
+
+        processed_sources = []
+        for source in time_sources:
+            if source["type"] == "server" and source["address"] in remove_servers:
+                continue
+            processed_sources.append(source)
+        return processed_sources
 
     def get_chrony_conf_sources(self):
         conf = ""
@@ -346,11 +398,12 @@ class NtpConfiguration(object):
 
         conf += "# Specify time sources.\n"
 
-        for source in self.time_sources:
+        for source in self.get_processed_time_sources():
             address = source["address"]
             if address.startswith("127.127."):
                 if address.startswith("127.127.1."):
                     continue
+                # No other refclocks are expected from the parser
                 assert False
             else:
                 conf += "{} {}".format(source["type"], address)
@@ -363,6 +416,7 @@ class NtpConfiguration(object):
                     elif option[0] == "true":
                         conf += " trust"
                     else:
+                        # No other options are expected from the parser
                         assert False
                 conf += "\n"
         conf += "\n"
@@ -424,19 +478,16 @@ class NtpConfiguration(object):
             address = source["address"]
             if address.startswith("127.127.1."):
                 if address in self.fudges and "stratum" in self.fudges[address]:
-                    local_stratum = int(self.fudges[address]["stratum"])
+                    local_stratum = self.fudges[address]["stratum"]
                 else:
                     local_stratum = 5
 
-        for tos in self.tos_options:
-            if tos[0] == "maxdist":
-                maxdistance = float(tos[1])
-            elif tos[0] == "minsane":
-                minsources = int(tos[1])
-            elif tos[0] == "orphan":
-                orphan_stratum = int(tos[1])
-            else:
-                assert False
+        if "maxdist" in self.tos_options:
+            maxdistance = self.tos_options["maxdist"]
+        if "minsane" in self.tos_options:
+            minsources = self.tos_options["minsane"]
+        if "orphan" in self.tos_options:
+            orphan_stratum = self.tos_options["orphan"]
 
         if "clockstats" in self.statistics:
             logs.append("refclocks");
@@ -536,19 +587,19 @@ class NtpConfiguration(object):
         keys += "\n"
 
         for key in self.keys:
-            id = key[0]
-            type = key[1]
+            key_id = key[0]
+            key_type = key[1]
             password = key[2]
 
-            if type in ["m", "M"]:
-                type = "MD5"
-            elif type not in ["MD5", "SHA1", "SHA256", "SHA384", "SHA512"]:
+            if key_type in ["m", "M"]:
+                key_type = "MD5"
+            elif key_type not in ["MD5", "SHA1", "SHA256", "SHA384", "SHA512"]:
                 continue
 
             prefix = "ASCII" if len(password) <= 20 else "HEX"
 
             for first, last in self.trusted_keys:
-                if first <= id <= last:
+                if first <= key_id <= last:
                     trusted = True
                     break
             else:
@@ -558,7 +609,7 @@ class NtpConfiguration(object):
             if not trusted:
                 keys += "#"
 
-            keys += "{} {} {}:{}\n".format(id, type, prefix, password)
+            keys += "{} {} {}:{}\n".format(key_id, key_type, prefix, password)
 
         return keys
 
@@ -568,9 +619,8 @@ class NtpConfiguration(object):
             os.rename(path, path + ".old")
 
         with open(os.open(path, os.O_CREAT | os.O_WRONLY | os.O_EXCL, mode), "w",
-                  encoding="latin-1") as f:
-            if self.verbose > 0:
-                print("Writing " + path)
+                  encoding=self.file_encoding) as f:
+            logging.info("Writing %s", path)
             f.write(u"" + content)
 
         # Fix SELinux context if restorecon is installed
@@ -601,8 +651,11 @@ def main():
 
     args = parser.parse_args()
 
+    logging.basicConfig(format="%(message)s",
+                        level=[logging.ERROR, logging.INFO, logging.DEBUG][min(args.verbose, 2)])
+
     for root in args.roots:
-        conf = NtpConfiguration(root, args.ntp_conf, args.step_tickers, args.verbose)
+        conf = NtpConfiguration(root, args.ntp_conf, args.step_tickers)
 
         if args.ignored_lines:
             for line in conf.ignored_lines:

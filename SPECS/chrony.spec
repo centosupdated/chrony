@@ -1,11 +1,11 @@
 %global _hardened_build 1
-%global clknetsim_ver 5b4d14
-%global ntp2chrony_ver 982426
+%global clknetsim_ver 3f5ef9
+%global ntp2chrony_ver 2a0512
 %bcond_without debug
 
 Name:           chrony
-Version:        3.3
-Release:        3%{?dist}
+Version:        3.5
+Release:        1%{?dist}
 Summary:        An NTP client/server
 
 Group:          System Environment/Daemons
@@ -19,21 +19,18 @@ Source4:        chrony-dnssrv@.timer
 # simulator for test suite
 Source10:       https://github.com/mlichvar/clknetsim/archive/%{clknetsim_ver}/clknetsim-%{clknetsim_ver}.tar.gz
 # script for converting ntp configuration to chrony
-Source11:       https://github.com/mlichvar/ntp2chrony/raw/%{ntp2chrony_ver}/ntp2chrony.py
+Source11:       https://github.com/mlichvar/ntp2chrony/raw/%{ntp2chrony_ver}/ntp2chrony/ntp2chrony.py
 %{?gitpatch:Patch0: chrony-%{version}%{?prerelease}-%{gitpatch}.patch.gz}
 
-# move pidfile to /var/run/chrony to allow chronyd to remove it on exit
-Patch1:         chrony-pidfile.patch
 # add NTP servers from DHCP when starting service
 Patch2:         chrony-service-helper.patch
-# avoid blocking in getrandom system call
-Patch3:         chrony-getrandom.patch
 
 BuildRequires:  libcap-devel libedit-devel nettle-devel pps-tools-devel
 %ifarch %{ix86} x86_64 %{arm} aarch64 mipsel mips64el ppc64 ppc64le s390 s390x
 BuildRequires:  libseccomp-devel
 %endif
 BuildRequires:  gcc bison systemd
+BuildRequires:  kernel-headers > 4.18.0-87
 
 Requires(pre):  shadow-utils
 %{?systemd_requires}
@@ -58,9 +55,7 @@ service to other computers in the network.
 %prep
 %setup -q -n %{name}-%{version}%{?prerelease} -a 10
 %{?gitpatch:%patch0 -p1}
-%patch1 -p1 -b .pidfile
 %patch2 -p1 -b .service-helper
-%patch3 -p1 -b .getrandom
 
 %{?gitpatch: echo %{version}-%{gitpatch} > version.txt}
 
@@ -68,10 +63,10 @@ service to other computers in the network.
 md5sum -c <<-EOF | (! grep -v 'OK$')
         47ad7eccc410b981d2f2101cf5682616  examples/chrony-wait.service
         e473a9fab7fe200cacce3dca8b66290b  examples/chrony.conf.example2
-        ba6bb05c50e03f6b5ab54a2b7914800d  examples/chrony.keys.example
+        96999221eeef476bd49fe97b97503126  examples/chrony.keys.example
         6a3178c4670de7de393d9365e2793740  examples/chrony.logrotate
-        63e0781f84e89ba6029d93ef0722c4ce  examples/chrony.nm-dispatcher
-        921b354e94f5e3db124cb50d11cd560f  examples/chronyd.service
+        8748a663f0b1943ea491858f414a6b26  examples/chrony.nm-dispatcher
+        b23bcc3bd78e195ca2849459e459f3ed  examples/chronyd.service
 EOF
 
 # don't allow packaging without vendor zone
@@ -203,6 +198,11 @@ fi
 %dir %attr(-,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
+* Tue May 21 2019 Miroslav Lichvar <mlichvar@redhat.com> 3.5-1
+- update to 3.5 (#1685469 #1677218)
+- fix shellcheck warnings in helper scripts (#1711948)
+- update ntp2chrony script
+
 * Mon Aug 13 2018 Miroslav Lichvar <mlichvar@redhat.com> 3.3-3
 - fix PIDFile in local chronyd.service on upgrades from chrony < 3.3-2
   (#1614800)
