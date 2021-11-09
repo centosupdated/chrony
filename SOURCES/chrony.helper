@@ -8,10 +8,11 @@
 chronyc=/usr/bin/chronyc
 chrony_conf=/etc/chrony.conf
 chrony_service=chronyd.service
-helper_dir=/var/run/chrony-helper
+helper_dir=/run/chrony-helper
 added_servers_file=$helper_dir/added_servers
 
 network_sysconfig_file=/etc/sysconfig/network
+nm_servers_files="$helper_dir/nm-dhcp.*"
 dhclient_servers_files="/var/lib/dhclient/chrony.servers.*"
 dnssrv_servers_files="$helper_dir/dnssrv@*"
 dnssrv_timer_prefix=chrony-dnssrv@
@@ -27,6 +28,7 @@ is_running() {
 }
 
 get_servers_files() {
+    [ "$PEERNTP" != "no" ] && echo "$nm_servers_files"
     [ "$PEERNTP" != "no" ] && echo "$dhclient_servers_files"
     echo "$dnssrv_servers_files"
 }
@@ -38,11 +40,15 @@ is_update_needed() {
     return 1
 }
 
+remove_daemon_state() {
+    rm -f $added_servers_file
+}
+
 update_daemon() {
     local all_servers_with_args all_servers added_servers
 
     if ! is_running; then
-        rm -f $added_servers_file
+        remove_daemon_state
         return 0
     fi
 
@@ -217,7 +223,9 @@ print_help() {
     echo "Usage: $0 COMMAND"
     echo
     echo "Commands:"
+    echo "	create-helper-directory"
     echo "	update-daemon"
+    echo "	remove-daemon-state"
     echo "	update-dnssrv-servers NAME"
     echo "	enable-dnssrv NAME"
     echo "	disable-dnssrv NAME"
@@ -229,9 +237,15 @@ print_help() {
 }
 
 case "$1" in
+    create-helper-directory)
+        prepare_helper_dir
+        ;;
     update-daemon|add-dhclient-servers|remove-dhclient-servers)
         is_update_needed || exit 0
         prepare_helper_dir && update_daemon
+        ;;
+    remove-daemon-state)
+        remove_daemon_state
         ;;
     update-dnssrv-servers)
         prepare_helper_dir && update_dnssrv_servers "$2" && update_daemon
