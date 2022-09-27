@@ -1,11 +1,11 @@
 %global _hardened_build 1
-%global clknetsim_ver f89702
-%global ntp2chrony_ver 2a0512
+%global clknetsim_ver 824c48
+%global ntp2chrony_ver 233b75
 %bcond_without debug
 %bcond_without nts
 
 Name:           chrony
-Version:        4.1
+Version:        4.2
 Release:        1%{?dist}
 Summary:        An NTP client/server
 
@@ -23,6 +23,8 @@ Source10:       https://github.com/mlichvar/clknetsim/archive/%{clknetsim_ver}/c
 Source11:       https://github.com/mlichvar/ntp2chrony/raw/%{ntp2chrony_ver}/ntp2chrony/ntp2chrony.py
 %{?gitpatch:Patch0: chrony-%{version}%{?prerelease}-%{gitpatch}.patch.gz}
 
+# revert upstream changes in packaged service files
+Patch0:         chrony-services.patch
 # modify NetworkManager DHCP dispatcher to work with chrony-helper and
 # follow distribution-specific configuration
 Patch1:         chrony-nm-dispatcher-dhcp.patch
@@ -30,6 +32,8 @@ Patch1:         chrony-nm-dispatcher-dhcp.patch
 Patch2:         chrony-service-helper.patch
 # revert upstream changes in packaged chrony.conf example
 Patch3:         chrony-defconfig.patch
+# fix chronyc sourcename command to print IP address in original format
+Patch4:         chrony-ipsourcename.patch
 
 BuildRequires:  libcap-devel libedit-devel nettle-devel pps-tools-devel
 %ifarch %{ix86} x86_64 %{arm} aarch64 mipsel mips64el ppc64 ppc64le s390 s390x
@@ -62,9 +66,11 @@ service to other computers in the network.
 %prep
 %setup -q -n %{name}-%{version}%{?prerelease} -a 10
 %{?gitpatch:%patch0 -p1}
+%patch0 -p1 -b .services
 %patch1 -p1 -b .nm-dispatcher-dhcp
 %patch2 -p1 -b .service-helper
 %patch3 -p1 -b .defconfig
+%patch4 -p1 -b .ipsourcename
 
 %{?gitpatch: echo %{version}-%{gitpatch} > version.txt}
 
@@ -213,6 +219,11 @@ fi
 %dir %attr(750,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
+* Thu Jul 14 2022 Miroslav Lichvar <mlichvar@redhat.com> 4.2-1
+- update to 4.2 (#2062356)
+- fix chrony-helper to delete sources by their original name (#2061660)
+- update ntp2chrony script (#2018045 #2063766)
+
 * Tue Jun 15 2021 Miroslav Lichvar <mlichvar@redhat.com> 4.1-1
 - update to 4.1 (#1895003 #1847853 #1929157)
 - add NetworkManager dispatcher script to add servers from DHCP even without
