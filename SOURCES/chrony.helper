@@ -20,7 +20,7 @@ dnssrv_timer_prefix=chrony-dnssrv@
 . $network_sysconfig_file &> /dev/null
 
 chrony_command() {
-    $chronyc -a -n -m "$1"
+    $chronyc -n -m "$@"
 }
 
 is_running() {
@@ -70,7 +70,13 @@ update_daemon() {
 
     comm -23 <(echo -n "$added_servers") <(echo -n "$all_servers") |
         while read -r server; do
-            chrony_command "delete $server" &> /dev/null
+            chrony_command -c sources -a 2>/dev/null |
+                    while IFS=, read -r type _ address _; do
+                [ "$type" = "^" ] || continue
+                [ "$(chrony_command "sourcename $address")" = "$server" ] || continue
+                chrony_command "delete $address" &> /dev/null
+                break
+            done
         done
 
     added_servers=$(comm -12 <(echo -n "$added_servers") <(echo -n "$all_servers"))
