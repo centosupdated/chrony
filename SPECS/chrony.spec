@@ -206,6 +206,9 @@ fi
 %dir %attr(750,chrony,chrony) %{_localstatedir}/log/chrony
 
 %changelog
+* Tue May 09 2023 CentOS Sources <bugs@centos.org> - 4.3-1.el9.centos
+- Apply debranding changes
+
 * Wed Oct 12 2022 Miroslav Lichvar <mlichvar@redhat.com> 4.3-1
 - update to 4.3 (#2133754)
 - add sysusers.d fragment for chrony user/group (#2095374)
